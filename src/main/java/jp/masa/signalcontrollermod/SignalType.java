@@ -1,5 +1,6 @@
-package jp.masa.signalcontrollermod.gui.signalcontroller;
+package jp.masa.signalcontrollermod;
 
+/** SignalControllerMod ( : masa300, https://github.… */
 public enum SignalType {
     signal2a {
         public int upSignalLevel(int signalLevel) {
@@ -53,4 +54,3 @@ public enum SignalType {
         return SignalType.signal2a;
     }
 }
-
