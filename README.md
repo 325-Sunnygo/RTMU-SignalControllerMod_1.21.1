@@ -6,10 +6,10 @@ SignalControllerMod の 1.21.1 移植バージョン。**NeoForge 対応**。
 
 ## 導入
 
-[RTMU 本体](https://github.com/325-Sunnygo/RealTrainModUnofficial) **1.0.24 以降**が必要です。
+[RTMU 本体](https://github.com/325-Sunnygo/RealTrainModUnofficial) **1.1.0 以降**が必要です。
 本体と同じ `mods` フォルダへ入れてください。
 
-RTMU 1.0.22 以前は本体に内蔵されていました。1.0.24 からはこの mod が別に必要です。
+RTMU 1.0.22 以前は本体に内蔵されていました。1.1.0 からはこの mod が別に必要です。
 内蔵版で設置したブロックとアイテムは引き継がれるようにしてあります。
 
 ## 使い方
