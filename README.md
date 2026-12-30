@@ -69,12 +69,13 @@ It was built into RTMU up to 1.0.22. Blocks and items placed with the built-in v
 
 ## 開発 / Development
 
-[RTMU本体のリポジトリ](https://github.com/325-Sunnygo/RealTrainModUnofficial)のサブプロジェクト `signalcontroller` としてビルドします。Java 21が必要です。<br>
-Built as the `signalcontroller` subproject of the [RealTrainModUnofficial repository](https://github.com/325-Sunnygo/RealTrainModUnofficial). Java 21 is required.
+[RTMU本体のリポジトリ](https://github.com/325-Sunnygo/RealTrainModUnofficial)の直下に、`signalcontroller` という名前で置いてビルドします。Java 21が必要です。<br>
+Clone this repository into the [RealTrainModUnofficial repository](https://github.com/325-Sunnygo/RealTrainModUnofficial) as `signalcontroller` and build it there. Java 21 is required.
 
 ```sh
 git clone https://github.com/325-Sunnygo/RealTrainModUnofficial.git
 cd RealTrainModUnofficial
+git clone https://github.com/325-Sunnygo/RTMU-SignalControllerMod_1.21.1.git signalcontroller
 ./gradlew :signalcontroller:assemble                 # NeoForge
 (cd fabric && ./gradlew :signalcontroller:assemble)  # Fabric
 ```
