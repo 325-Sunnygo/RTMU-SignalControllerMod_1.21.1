@@ -12,11 +12,16 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.Component;
 import net.neoforged.neoforge.network.PacketDistributor;
 
+import org.lwjgl.glfw.GLFW;
+
 import java.util.ArrayList;
 import java.util.List;
 
 /** SignalControllerMod ( : masa300, https://github.… */
 public class SignalControllerScreen extends Screen {
+    /** 1 行の高さ。スクロールもこの幅 (本家) */
+    private static final int ROW = 25;
+
     private final TileEntitySignalController controller;
     private SignalType signalType;
     private boolean above;
@@ -25,14 +30,15 @@ public class SignalControllerScreen extends Screen {
     private boolean reducedSpeed;
     private final List<int[]> nextRows = new ArrayList<>();
     private final List<int[]> displayRows = new ArrayList<>();
-
-    private final List<EditBox[]> nextBoxes = new ArrayList<>();
-    private final List<EditBox[]> displayBoxes = new ArrayList<>();
+    /** nextSignal、displayPos の順に x y z */
+    private final List<EditBox> fields = new ArrayList<>();
     private Checkbox lastBox;
     private Checkbox repeatBox;
     private Checkbox reducedBox;
+    /** above が入っている時だけ出る (本家)。外すことだけできる */
+    private Checkbox aboveBox;
+    private int currentScroll;
 
-    /** ブロック側はこのメソッド経由でだけ画面に触る (専用サーバーで Screen を読み込まないため)。 */
     public static void open(TileEntitySignalController controller) {
         net.minecraft.client.Minecraft.getInstance().setScreen(new SignalControllerScreen(controller));
     }
@@ -51,11 +57,12 @@ public class SignalControllerScreen extends Screen {
         for (BlockPos p : controller.getDisplayPos()) {
             this.displayRows.add(new int[]{p.getX(), p.getY(), p.getZ()});
         }
+        // 本家は置いた時から 1 行ずつ持つ
         if (this.nextRows.isEmpty()) {
-            this.nextRows.add(new int[]{0, 0, 0});
+            this.nextRows.add(new int[3]);
         }
         if (this.displayRows.isEmpty()) {
-            this.displayRows.add(new int[]{0, 0, 0});
+            this.displayRows.add(new int[3]);
         }
     }
 
@@ -63,110 +70,118 @@ public class SignalControllerScreen extends Screen {
     protected void init() {
         int cx = this.width / 2;
         int cy = this.height / 2;
-
-        // SignalType ( : center )
+        int scroll = this.currentScroll;
+        this.fields.clear();
         addRenderableWidget(Button.builder(typeLabel(), b -> {
             SignalType[] values = SignalType.values();
             this.signalType = values[(this.signalType.ordinal() + 1) % values.length];
             b.setMessage(typeLabel());
-        }).bounds(cx - 40, cy - 82, 150, 20).build());
-
-        // Option ( : last / repeat / Reduced Spee…
+        }).bounds(cx - 40, cy - 80 + scroll, 80, 20).build());
         this.lastBox = addRenderableWidget(Checkbox.builder(Component.literal("last"), this.font)
-                .pos(cx - 40, cy - 55).selected(this.last)
-                .onValueChange((box, value) -> this.last = value).build());
+                .pos(cx - 50, cy - 55 + scroll).selected(this.last).build());
         this.repeatBox = addRenderableWidget(Checkbox.builder(Component.literal("repeat"), this.font)
-                .pos(cx + 15, cy - 55).selected(this.repeat)
-                .onValueChange((box, value) -> this.repeat = value).build());
+                .pos(cx + 5, cy - 55 + scroll).selected(this.repeat).build());
         this.reducedBox = addRenderableWidget(Checkbox.builder(Component.literal("Reduced Speed"), this.font)
-                .pos(cx + 85, cy - 55).selected(this.reducedSpeed)
-                .onValueChange((box, value) -> this.reducedSpeed = value).build());
-        // "above" outer
-
-        // coordinates (x/y/z EditBox ×3 + "+" add )
-        this.nextBoxes.clear();
-        this.displayBoxes.clear();
-        int y = cy - 5;
-        for (int i = 0; i < this.nextRows.size(); i++) {
-            addPosRow(this.nextRows.get(i), this.nextBoxes, cx, y);
-            if (i == this.nextRows.size() - 1) {
-                addPlusButton(cx, y, true);
-            }
-            y += 25;
-        }
-        for (int i = 0; i < this.displayRows.size(); i++) {
-            addPosRow(this.displayRows.get(i), this.displayBoxes, cx, y);
-            if (i == this.displayRows.size() - 1) {
-                addPlusButton(cx, y, false);
-            }
-            y += 25;
-        }
+                .pos(cx + 65, cy - 55 + scroll).selected(this.reducedSpeed).build());
+        addRenderableWidget(Button.builder(Component.literal("決定"), b -> {
+            this.send();
+            this.onClose();
+        }).bounds(cx - 110, this.height - 30, 100, 20).build());
+        addRenderableWidget(Button.builder(Component.literal("キャンセル"), b -> this.onClose())
+                .bounds(cx + 10, this.height - 30, 100, 20).build());
+        int y = cy - 10 + scroll;
+        y = this.addRows(this.nextRows, cx, y);
+        y = this.addRows(this.displayRows, cx, y);
+        this.aboveBox = this.above ? addRenderableWidget(Checkbox.builder(Component.literal("above"), this.font)
+                .pos(cx - 120, y + 2).selected(true).build()) : null;
     }
 
-    private void addPosRow(int[] row, List<EditBox[]> boxes, int cx, int y) {
-        EditBox[] triple = new EditBox[3];
-        for (int c = 0; c < 3; c++) {
-            EditBox box = new EditBox(this.font, cx - 40 + c * 55, y, 50, 18, Component.empty());
-            box.setValue(String.valueOf(row[c]));
-            box.setFilter(s -> s.isEmpty() || s.equals("-") || s.matches("-?\\d{1,8}"));
-            triple[c] = addRenderableWidget(box);
-        }
-        boxes.add(triple);
-    }
-
-    private void addPlusButton(int cx, int y, boolean nextList) {
-        addRenderableWidget(Button.builder(Component.literal("+"), b -> {
-            applyEdits();
-            if (nextList) {
-                this.nextRows.add(new int[]{0, 0, 0});
-            } else {
-                this.displayRows.add(new int[]{0, 0, 0});
+    /** 各行に x y z と、次の行を足す「+」、その行を消す「-」(2 行以上の時) */
+    private int addRows(List<int[]> rows, int cx, int y) {
+        for (int i = 0; i < rows.size(); i++) {
+            int index = i;
+            for (int c = 0; c < 3; c++) {
+                EditBox box = new EditBox(this.font, cx - 50 + c * 35, y, 30, 20, Component.empty());
+                box.setMaxLength(Byte.MAX_VALUE);
+                box.setValue(String.valueOf(rows.get(i)[c]));
+                this.fields.add(addRenderableWidget(box));
             }
-            this.rebuildWidgets();
-        }).bounds(cx + 130, y, 18, 18).build());
+            addRenderableWidget(Button.builder(Component.literal("+"), b -> {
+                this.saveValue();
+                rows.add(index + 1, new int[3]);
+                this.rebuildWidgets();
+            }).bounds(cx + 55, y, 20, 20).build());
+            if (rows.size() > 1) {
+                addRenderableWidget(Button.builder(Component.literal("-"), b -> {
+                    this.saveValue();
+                    rows.remove(index);
+                    this.rebuildWidgets();
+                }).bounds(cx + 80, y, 20, 20).build());
+            }
+            y += ROW;
+        }
+        return y;
     }
 
     private Component typeLabel() {
         return Component.translatable("SignalControllerMod.gui.signalType." + this.signalType.toString());
     }
 
-    /** EditBox currentvalue rows reflect */
-    private void applyEdits() {
-        readBoxes(this.nextBoxes, this.nextRows);
-        readBoxes(this.displayBoxes, this.displayRows);
-    }
-
-    private static void readBoxes(List<EditBox[]> boxes, List<int[]> rows) {
-        for (int i = 0; i < boxes.size() && i < rows.size(); i++) {
-            for (int c = 0; c < 3; c++) {
-                try {
-                    rows.get(i)[c] = Integer.parseInt(boxes.get(i)[c].getValue().trim());
-                } catch (Exception e) {
-                    rows.get(i)[c] = 0;
+    /** 入力欄の中身を覚える。数でなければ 0 (本家) */
+    private void saveValue() {
+        this.last = this.lastBox.selected();
+        this.repeat = this.repeatBox.selected();
+        this.reducedSpeed = this.reducedBox.selected();
+        this.above = this.aboveBox != null && this.aboveBox.selected();
+        int field = 0;
+        for (List<int[]> rows : List.of(this.nextRows, this.displayRows)) {
+            for (int[] row : rows) {
+                for (int c = 0; c < 3; c++) {
+                    try {
+                        row[c] = Integer.parseInt(this.fields.get(field).getValue());
+                    } catch (NumberFormatException e) {
+                        row[c] = 0;
+                    }
+                    field++;
                 }
             }
         }
     }
 
-    /** server reflect ( packet reflect) */
-    @Override
-    public void onClose() {
-        applyEdits();
-        List<BlockPos> next = new ArrayList<>();
-        for (int[] r : this.nextRows) {
-            if (!(r[0] == 0 && r[1] == 0 && r[2] == 0)) {
-                next.add(new BlockPos(r[0], r[1], r[2]));
-            }
-        }
-        List<BlockPos> disp = new ArrayList<>();
-        for (int[] r : this.displayRows) {
-            if (!(r[0] == 0 && r[1] == 0 && r[2] == 0)) {
-                disp.add(new BlockPos(r[0], r[1], r[2]));
-            }
-        }
+    private void send() {
+        this.saveValue();
         PacketDistributor.sendToServer(new SignalControllerPayload(
-                controller.getBlockPos(), signalType.toString(), above, last, repeat, reducedSpeed, next, disp));
-        super.onClose();
+                controller.getBlockPos(), signalType.toString(), above, last, repeat, reducedSpeed,
+                positions(this.nextRows), positions(this.displayRows)));
+    }
+
+    private static List<BlockPos> positions(List<int[]> rows) {
+        List<BlockPos> list = new ArrayList<>();
+        for (int[] row : rows) {
+            list.add(new BlockPos(row[0], row[1], row[2]));
+        }
+        return list;
+    }
+
+    /** Enter で決定 (本家)。Esc とキャンセルは何も送らない */
+    @Override
+    public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER) {
+            this.send();
+            this.onClose();
+            return true;
+        }
+        return super.keyPressed(keyCode, scanCode, modifiers);
+    }
+
+    @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double scrollX, double scrollY) {
+        if (scrollY != 0) {
+            this.currentScroll = Math.min(Math.max(this.currentScroll + (scrollY > 0 ? ROW : -ROW), -this.width), 0);
+            this.saveValue();
+            this.rebuildWidgets();
+        }
+        return true;
     }
 
     @Override
@@ -174,21 +189,21 @@ public class SignalControllerScreen extends Screen {
         super.render(graphics, mouseX, mouseY, partialTick);
         int cx = this.width / 2;
         int cy = this.height / 2;
-        // Comment translated.
-        graphics.drawString(this.font, "SignalController", 20, 20, 0xFFFFFF);
-        graphics.drawString(this.font, "SignalType", cx - 120, cy - 76, 0xFFFFFF);
-        graphics.drawString(this.font, "Option", cx - 120, cy - 50, 0xFFFFFF);
-        graphics.drawString(this.font, "x", cx - 17, cy - 20, 0xFFFFFF);
-        graphics.drawString(this.font, "y", cx + 38, cy - 20, 0xFFFFFF);
-        graphics.drawString(this.font, "z", cx + 93, cy - 20, 0xFFFFFF);
-        int y = cy - 5;
+        int scroll = this.currentScroll;
+        graphics.drawString(this.font, "SignalController", cx - 200, 20, 0xFFFFFF);
+        graphics.drawString(this.font, "SignalType", cx - 120, cy - 75 + scroll, 0xFFFFFF);
+        graphics.drawString(this.font, "Option", cx - 120, cy - 50 + scroll, 0xFFFFFF);
+        graphics.drawString(this.font, "x", cx - 37, cy - 25 + scroll, 0xFFFFFF);
+        graphics.drawString(this.font, "y", cx - 2, cy - 25 + scroll, 0xFFFFFF);
+        graphics.drawString(this.font, "z", cx + 33, cy - 25 + scroll, 0xFFFFFF);
+        int y = cy - 5 + scroll;
         for (int i = 0; i < this.nextRows.size(); i++) {
-            graphics.drawString(this.font, "nextSignal" + i, cx - 120, y + 5, 0xFFFFFF);
-            y += 25;
+            graphics.drawString(this.font, "nextSignal" + i, cx - 120, y, 0xFFFFFF);
+            y += ROW;
         }
         for (int i = 0; i < this.displayRows.size(); i++) {
-            graphics.drawString(this.font, "displayPos" + i, cx - 120, y + 5, 0xFFFFFF);
-            y += 25;
+            graphics.drawString(this.font, "displayPos" + i, cx - 120, y, 0xFFFFFF);
+            y += ROW;
         }
     }
 

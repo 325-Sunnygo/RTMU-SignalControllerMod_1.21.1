@@ -21,7 +21,8 @@ public class SignalController extends BaseEntityBlock {
     public static final MapCodec<SignalController> CODEC = simpleCodec(props -> new SignalController(props));
 
     public SignalController(Properties props) {
-        super(props.strength(0.5F).sound(SoundType.STONE));
+        // 本家は硬さを決めていない (すぐ壊れる)
+        super(props.strength(0.0F).sound(SoundType.STONE));
     }
 
     @Override
